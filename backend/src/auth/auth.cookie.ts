@@ -1,5 +1,10 @@
 import type { CookieOptions } from 'express';
-import { AuthCookie, AuthDuration, NodeEnv, SameSitePolicy } from './enums/auth.enum';
+import {
+  AuthCookie,
+  AuthDuration,
+  NodeEnv,
+  SameSitePolicy,
+} from './enums/auth.enum';
 
 export function getRefreshTokenCookieOptions(): CookieOptions {
   return {

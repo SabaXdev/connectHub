@@ -1,12 +1,26 @@
-# Memory — ConnectHub Phase 1 Architecture
+# Memory — ConnectHub Phase A Foundation
 
-Last updated: 2026-07-02
+Last updated: 2026-07-04
 
 ## What was built
 
-Nothing in code yet. This session was architecture-only (0-to-1 planning). The workspace is greenfield — only agent skills exist under `.agents/skills/`. No NestJS, Angular, Docker, or Prisma scaffold has been created.
+**Phase 1 blueprint (architecture session):**
+- Full MVP design in `ARCHITECT.md` — system topology, PostgreSQL schema, RabbitMQ events, NgRx state tree, 3-phase plan (A/B/C)
 
-A full Phase 1 MVP blueprint was designed and agreed upon covering: system topology, PostgreSQL schema, RabbitMQ event strategy, NgRx state tree, and a 3-phase implementation plan (A: Foundation, B: Social graph + content, C: Feed + search + hardening).
+**Phase A scaffold (in repo):**
+- `docker-compose.yaml` — PostgreSQL, Redis, RabbitMQ, Elasticsearch
+- `backend/` — NestJS modular monolith; `frontend/` — Angular bootstrap
+- Prisma schema + migration: `User`, `Profile`, `RefreshToken`
+- Layout: separate `backend/` + `frontend/` (not Nx)
+
+**AuthModule — complete through JWT protection:**
+- `AuthController` — register, login, refresh (httpOnly cookie), logout
+- `AuthService` — bcrypt hashing, token pair generation, refresh rotation, handle collision retry (max 3 on `P2002`)
+- Global `ValidationPipe` in `main.ts` (`whitelist`, `forbidNonWhitelisted`, `transform`)
+- DTO validation via `class-validator` on `RegisterDto` / `LoginDto` (limits in `AuthConfig` enum)
+- **`JwtStrategy`** — passport-jwt validation of Bearer access tokens
+- **`JwtAuthGuard`** — protects routes requiring authentication
+- Related auth wiring (PassportModule, `@CurrentUser()` decorator, guard exports from `AuthModule`)
 
 ## Decisions made
 
@@ -33,6 +47,10 @@ A full Phase 1 MVP blueprint was designed and agreed upon covering: system topol
 - WebSocket real-time feed: Deferred. REST + manual refresh for MVP.
 - Single NestJS process runs API + RabbitMQ consumers (modular monolith).
 
+**Validation & registration (implemented):**
+- Global pipe rejects unknown fields; register enforces password 8–72; login only requires non-empty password
+- Handle collision: retry with new suffix on `P2002`; limits/error codes in enums — no magic strings
+
 **NestJS modules planned:**
 AuthModule, UsersModule, ProfilesModule, SocialGraphModule, PostsModule, EngagementModule, FeedModule, SearchModule, EventsModule, InfrastructureModule
 
@@ -44,32 +62,31 @@ AuthModule, UsersModule, ProfilesModule, SocialGraphModule, PostsModule, Engagem
 
 ## Problems solved
 
-No implementation problems this session — pure architecture alignment. Key ambiguity resolved: "Global Feed" means follow-based home timeline, not site-wide public timeline.
+- "Global Feed" clarified: follow-based home timeline, not site-wide public firehose
+- Register/login accepted any JSON shape — fixed with global `ValidationPipe` + DTO decorators
+- Rare handle unique constraint failure — retry loop in `AuthService.register()`
+- ESLint: `no-unsafe-enum-comparison`, `no-floating-promises` on bootstrap — resolved
 
 ## Current state
 
-- Blueprint is finalized and decisions are locked.
-- No code, no Docker Compose, no repo scaffold.
-- Developer ran `/remember save` at end of architect session.
-- Implementation has NOT started — awaiting explicit go-ahead to begin Phase A.
+- **Done:** Phase A backend auth stack — register/login/refresh/logout, input validation, JWT strategy + guard
+- **Not started:** `UsersModule`, `ProfilesModule`; Angular auth (interceptor, NgRx slice); GitHub Actions
+- **Phase A exit gate not met:** Register → login → edit profile → session survives page refresh
+- **Known review debt (optional):** whitespace-only names → empty `displayName`; e2e bootstrap missing global pipes; no auth validation tests
 
 ## Next session starts with
 
-Run `/remember restore`, confirm memory is accurate, then begin **Phase A — Foundation**:
+Run `/remember restore`, then build **`UsersModule`** and **`ProfilesModule`** (Phase A steps 5–6 per `ARCHITECT.md`):
 
-1. Repo scaffold (monorepo or `apps/api` + `apps/web`)
-2. Docker Compose: PostgreSQL, Redis, RabbitMQ, Elasticsearch
-3. NestJS bootstrap: ConfigModule, PrismaModule, health checks, ValidationPipe
-4. Prisma schema: User, Profile, RefreshToken + initial migration
-5. AuthModule: register, login, refresh (cookie), logout, JWT guard
-6. Angular bootstrap: routing, auth interceptor (`withCredentials`), auth NgRx slice
-7. GitHub Actions: lint, unit tests, Docker build smoke test
+1. **UsersModule** — authenticated user identity endpoints (e.g. get current user); export domain service for cross-module use
+2. **ProfilesModule** — CRUD own profile (`PATCH /profiles/me`), public get by handle (`GET /profiles/:handle`); wire `@JwtAuthGuard` + `@CurrentUser()`
+3. DTOs with class-validator; profile field limits aligned to Prisma schema (`handle`, `displayName`, `headline`, `bio`, `avatarUrl`)
 
-**Exit gate for Phase A:** Register → login → edit profile → session survives page refresh.
+After backend profile APIs work, move to Angular auth bootstrap (interceptor, NgRx slice, profile edit UI).
 
 ## Open questions
 
-- Monorepo tool choice (Nx vs separate apps) — not decided; pick during Phase A scaffold.
-- Exact rate limit thresholds (posts/follows per minute) — tunable defaults, not blocking.
-- Email verification and password reset — explicitly deferred to Phase 2.
-- Hashtag parsing/indexing — deferred; ES indexes plain content for MVP.
+- Which review findings to fix vs defer before ProfilesModule?
+- Exact rate limit thresholds — tunable defaults, not blocking
+- Email verification and password reset — deferred to Phase 2
+- Hashtag parsing/indexing — deferred; ES indexes plain content for MVP

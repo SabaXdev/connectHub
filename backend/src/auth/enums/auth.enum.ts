@@ -7,8 +7,10 @@ export enum AuthMessage {
   LOGGED_OUT = 'Logged out successfully',
   INVALID_CREDENTIALS = 'Invalid credentials.',
   EMAIL_EXISTS = 'User with this email already exists',
+  REGISTRATION_FAILED = 'Registration failed. Please try again.',
   REFRESH_TOKEN_MISSING = 'Refresh token not found in cookies.',
   INVALID_REFRESH_TOKEN = 'Invalid or expired refresh token.',
+  ACCOUNT_UNAVAILABLE = 'Account is unavailable.',
 }
 
 export enum JwtSecret {
@@ -28,8 +30,10 @@ export enum AuthDuration {
 
 export enum AuthConfig {
   BCRYPT_ROUNDS = 10,
-  HANDLE_MAX_LENGTH = 30,
-  DISPLAY_NAME_MAX_LENGTH = 100,
+  PASSWORD_MIN_LENGTH = 8,
+  PASSWORD_MAX_LENGTH = 72,
+  NAME_MAX_LENGTH = 50,
+  HANDLE_RETRY_MAX = 3,
 }
 
 export enum SameSitePolicy {

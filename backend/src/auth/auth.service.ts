@@ -1,13 +1,18 @@
 import {
-  Injectable,
-  UnauthorizedException,
   BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
+import { ProfileConfig, ProfileMessage } from '../profiles/enums/profile.enum';
+import { normalizeHandle } from '../profiles/utils/handle.util';
+import { UniqueField } from '../prisma/enums/database.enum';
 import { PrismaService } from '../prisma/prisma.service';
+import { isUniqueViolationOnField } from '../prisma/utils/prisma-error.util';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import {
@@ -49,26 +54,40 @@ export class AuthService {
       dto.password,
       AuthConfig.BCRYPT_ROUNDS,
     );
+    const displayName = this.buildDisplayName(dto.firstName, dto.lastName);
+    const bio = dto.bio ?? null;
 
-    const newUser = await this.prisma.user.create({
-      data: {
-        email: dto.email,
-        passwordHash: hashedPassword,
-        profile: {
-          create: {
-            handle: this.generateHandle(dto.email),
-            displayName: this.buildDisplayName(dto.firstName, dto.lastName),
-            bio: dto.bio ?? null,
-          },
-        },
-      },
-      select: { id: true },
-    });
+    for (
+      let attempt = 0;
+      attempt < Number(AuthConfig.HANDLE_RETRY_MAX);
+      attempt++
+    ) {
+      try {
+        const newUser = await this.createUserWithProfile(
+          dto.email,
+          hashedPassword,
+          displayName,
+          bio,
+        );
 
-    return {
-      message: AuthMessage.USER_REGISTERED,
-      userId: newUser.id,
-    };
+        return {
+          message: AuthMessage.USER_REGISTERED,
+          userId: newUser.id,
+        };
+      } catch (error) {
+        if (isUniqueViolationOnField(error, UniqueField.EMAIL)) {
+          throw new BadRequestException(AuthMessage.EMAIL_EXISTS);
+        }
+
+        if (isUniqueViolationOnField(error, UniqueField.HANDLE)) {
+          continue;
+        }
+
+        throw error;
+      }
+    }
+
+    throw new InternalServerErrorException(AuthMessage.REGISTRATION_FAILED);
   }
 
   async login(dto: LoginDto): Promise<AuthTokens> {
@@ -211,18 +230,46 @@ export class AuthService {
     return null;
   }
 
+  private async createUserWithProfile(
+    email: string,
+    passwordHash: string,
+    displayName: string,
+    bio: string | null,
+  ): Promise<{ id: string }> {
+    return this.prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        profile: {
+          create: {
+            handle: this.generateHandle(email),
+            displayName,
+            bio,
+          },
+        },
+      },
+      select: { id: true },
+    });
+  }
+
   private generateHandle(email: string): string {
     const localPart = email.split('@')[0] ?? 'user';
     const sanitized = localPart.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 20);
     const suffix = randomBytes(4).toString('hex');
     const handle = `${sanitized || 'user'}_${suffix}`;
 
-    return handle.slice(0, AuthConfig.HANDLE_MAX_LENGTH);
+    return normalizeHandle(handle.slice(0, ProfileConfig.HANDLE_MAX_LENGTH));
   }
 
   private buildDisplayName(firstName: string, lastName: string): string {
-    return `${firstName} ${lastName}`
+    const displayName = `${firstName} ${lastName}`
       .trim()
-      .slice(0, AuthConfig.DISPLAY_NAME_MAX_LENGTH);
+      .slice(0, ProfileConfig.DISPLAY_NAME_MAX_LENGTH);
+
+    if (!displayName) {
+      throw new BadRequestException(ProfileMessage.DISPLAY_NAME_EMPTY);
+    }
+
+    return displayName;
   }
 }
